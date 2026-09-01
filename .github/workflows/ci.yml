@@ -1,0 +1,84 @@
+name: CI
+
+on:
+  push:
+    branches: [main, master]
+  pull_request:
+
+jobs:
+  api:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_DB: alma_leads_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
+    env:
+      DATABASE_URL: postgresql+asyncpg://postgres:postgres@localhost:5432/alma_leads_test
+      DATABASE_MIGRATION_URL: postgresql+asyncpg://postgres:postgres@localhost:5432/alma_leads_test
+      JWT_SECRET: ci-only-secret-not-for-production-use-please-1234
+      COOKIE_SECURE: "false"
+      STORAGE_BACKEND: local
+      STORAGE_LOCAL_PATH: ./var/uploads
+      EMAIL_PROVIDER: file
+      EMAIL_FILE_PATH: ./var/emails
+      ATTORNEY_NOTIFICATION_EMAIL: attorney@example.com
+      SEED_ADMIN_EMAIL: admin@example.com
+      SEED_ADMIN_PASSWORD: ci-only-admin-password
+      SEED_ATTORNEY_EMAIL: attorney@example.com
+      SEED_ATTORNEY_PASSWORD: ci-only-attorney-password
+    defaults:
+      run:
+        working-directory: api
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+
+      - name: Install dependencies
+        run: pip install -e ".[dev]"
+
+      - name: Run migrations
+        run: alembic upgrade head
+
+      - name: Lint (ruff)
+        run: ruff check app/ tests/ scripts/
+
+      - name: Test (pytest)
+        run: pytest
+
+  web:
+    runs-on: ubuntu-latest
+    env:
+      NEXT_PUBLIC_API_BASE_URL: http://localhost:8000
+    defaults:
+      run:
+        working-directory: web
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+          cache: "npm"
+          cache-dependency-path: web/package-lock.json
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Type-check (tsc)
+        run: npx tsc --noEmit
+
+      - name: Build (next build)
+        run: npm run build

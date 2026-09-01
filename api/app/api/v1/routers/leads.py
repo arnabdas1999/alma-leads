@@ -18,7 +18,7 @@ from fastapi.responses import StreamingResponse
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.v1.deps import get_current_user
-from app.core.storage import get_storage_backend
+from app.core.storage import StorageBackend, get_storage_backend
 from app.db.session import get_db
 from app.models.enums import LeadState
 from app.models.user import User
@@ -72,9 +72,10 @@ async def submit_lead(
     website: str = Form(default=""),
     resume: UploadFile = File(...),
     session: AsyncSession = Depends(get_db),
+    storage: StorageBackend = Depends(get_storage_backend),
 ) -> LeadCreateResponse:
     client_ip = request.client.host if request.client else "unknown"
-    result = await LeadSubmissionService(session).submit(
+    result = await LeadSubmissionService(session, storage=storage).submit(
         client_ip=client_ip,
         first_name=first_name,
         last_name=last_name,
@@ -118,10 +119,10 @@ async def update_lead_state(
 async def download_resume(
     lead_id: uuid.UUID,
     session: AsyncSession = Depends(get_db),
+    storage: StorageBackend = Depends(get_storage_backend),
     _current_user: User = Depends(get_current_user),
 ) -> StreamingResponse:
     lead = await LeadService(session).get_lead(lead_id)
-    storage = get_storage_backend()
     file_obj = await storage.open_read(lead.resume_key)
 
     ascii_fallback_name = lead.resume_filename.replace('"', "")

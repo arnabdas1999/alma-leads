@@ -17,7 +17,7 @@ from app.core.file_validation import (
     sniffed_type_matches_extension,
 )
 from app.core.rate_limit import lead_submission_limiter
-from app.core.storage import get_storage_backend
+from app.core.storage import StorageBackend, get_storage_backend
 from app.models.enums import LeadState
 from app.repositories.lead_repository import LeadRepository
 from app.repositories.lead_state_transition_repository import LeadStateTransitionRepository
@@ -34,10 +34,10 @@ class LeadSubmissionResult:
 
 
 class LeadSubmissionService:
-    def __init__(self, session: AsyncSession) -> None:
+    def __init__(self, session: AsyncSession, *, storage: StorageBackend | None = None) -> None:
         self._session = session
         self._settings = get_settings()
-        self._storage = get_storage_backend()
+        self._storage = storage or get_storage_backend()
 
     async def submit(
         self,

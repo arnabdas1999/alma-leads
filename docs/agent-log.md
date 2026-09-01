@@ -313,3 +313,77 @@ browser walkthrough (not just tsc/next build).
   on the list, the same lead shows "Reached out"; sign out -> /login, and
   a direct nav to /leads afterward correctly redirects again. npx tsc
   --noEmit, npm run lint, and npm run build all pass clean.
+
+---
+
+## Step 8 — Tests and CI
+
+**Outcome:** Accepted, after working through two environment-specific test
+infrastructure problems that had nothing to do with the code under test.
+
+**Notes:**
+- Generated the brief's ten tests across `test_lead_submission.py` (valid
+  submission -> lead + transition + 2 outbox rows, oversized file -> 413,
+  disguised executable -> 400, path-traversal filename -> safe
+  server-generated key, rate limit -> 429), `test_auth.py` (unauthenticated
+  401, wrong-password/unknown-user identical message), `test_lead_
+  transitions.py` (valid transition, illegal transition -> 409), and
+  `test_outbox.py` (DEAD after 5 attempts).
+- `conftest.py` follows SQLAlchemy's documented pattern for joining a
+  session into an external transaction: each test opens a connection,
+  begins a real transaction, and binds an `async_sessionmaker` to that
+  connection with `join_transaction_mode="create_savepoint"`, so every
+  `session.commit()` the application code calls only releases a SAVEPOINT.
+  The outer transaction is rolled back at teardown, so tests run against
+  the real Supabase dev database (same `.env`) without ever leaving data
+  behind — verified by querying row counts after a full run: `leads`,
+  `lead_state_transitions`, and `outbox_messages` all at 0, only the two
+  seeded users present.
+- `tests/fakes.py` provides `InMemoryStorageBackend` and
+  `FakeEmailProvider`/`AlwaysFailingEmailProvider`. Getting these wired in
+  required a small refactor beyond what earlier steps had built:
+  `get_storage_backend` had to become a real FastAPI dependency (`Depends`)
+  on both the submission and resume-download routes, rather than being
+  called directly inside the service/router, so `app.dependency_overrides`
+  could swap it for the in-memory fake — the same mechanism already used
+  for `get_db`. `drain_outbox()` similarly gained optional `session`/
+  `provider` parameters so the DEAD-letter test could run it against the
+  *same* rolled-back test transaction and a provider that always raises,
+  instead of the production path's own fresh session (which, being a
+  different DB connection, would never see rows still sitting in an
+  uncommitted test transaction anyway).
+- **Problem found and fixed (test infrastructure, not app code):** the
+  suite was initially flaky in a way that looked like product bugs —
+  `RuntimeError: Event loop is closed` and `got Future ... attached to a
+  different loop`, both from asyncpg's SSL connection to Supabase. Root
+  cause: pytest-asyncio gives each async test function its own event loop
+  by default, and asyncpg's SSL transport doesn't tear down cleanly across
+  Windows' default `ProactorEventLoop` when reused or closed across
+  separate loops. Fixed with two changes: switching to
+  `WindowsSelectorEventLoopPolicy` on `sys.platform == "win32"`, and
+  setting `asyncio_default_fixture_loop_scope = "session"` /
+  `asyncio_default_test_loop_scope = "session"` in `pyproject.toml` so the
+  whole run shares one loop. Neither would be needed on Linux (e.g. CI),
+  but they're harmless there too.
+- **Bug found in the tests themselves, not the app:** the first run of
+  `test_wrong_password_and_unknown_user_return_identical_message` failed
+  with an unrelated 422 — pydantic's `EmailStr` (via `email-validator`)
+  rejects `.local` as a syntactically-reserved TLD, so the fixture's
+  `attorney@test.local` never passed request validation at all. Switched
+  test fixtures to `@example.com`-style addresses, consistent with what
+  was already proven to work in the Step 3 manual login test. Separately,
+  `test_valid_transition_sets_state_and_first_contacted_at` initially
+  asserted 2 transition rows but got 1: the test's own `_create_lead`
+  helper inserted a lead via the repository directly and skipped the
+  initial null-to-PENDING transition that `LeadSubmissionService.submit()`
+  always writes in production. Fixed the helper to match, rather than
+  loosening the assertion.
+- CI (`.github/workflows/ci.yml`): two jobs, `api` (ruff, then pytest
+  against an ephemeral `postgres:16` service container — not the real
+  Supabase DB, and not a violation of the "no Docker" constraint, which
+  the brief scopes explicitly to the developer's local machine, not
+  GitHub's own runners) and `web` (`tsc --noEmit`, `next build`), matching
+  the brief's exact list of four checks.
+- Verified: `pytest` — 10/10 pass; `ruff check app/ tests/ scripts/` —
+  clean; confirmed zero residual rows in the real database after the full
+  suite ran.
