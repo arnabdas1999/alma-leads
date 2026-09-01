@@ -26,18 +26,20 @@ export default function LeadDetailPage() {
   const [updating, setUpdating] = useState(false);
   const [actionError, setActionError] = useState<string | null>(null);
 
-  async function load() {
-    try {
-      const data = await fetchJson<LeadDetail>(`/api/leads/${params.id}`);
-      setLead(data);
-    } catch (err) {
-      setError(err instanceof ApiError ? err.message : "Couldn't load this lead.");
-    }
-  }
-
   useEffect(() => {
-    load();
-    // eslint-disable-next-line react-hooks/exhaustive-deps
+    let cancelled = false;
+    fetchJson<LeadDetail>(`/api/leads/${params.id}`)
+      .then((data) => {
+        if (!cancelled) setLead(data);
+      })
+      .catch((err: unknown) => {
+        if (!cancelled) {
+          setError(err instanceof ApiError ? err.message : "Couldn't load this lead.");
+        }
+      });
+    return () => {
+      cancelled = true;
+    };
   }, [params.id]);
 
   async function markReachedOut() {

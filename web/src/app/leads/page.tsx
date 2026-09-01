@@ -8,12 +8,16 @@ import { StatusPill } from "@/components/ui/status-pill";
 import { ApiError, fetchJson } from "@/lib/api-client";
 import type { LeadListItem, LeadListResponse, LeadState } from "@/lib/types";
 
+const PAGE_SIZE = 20;
+
 function formatDate(iso: string): string {
   return new Date(iso).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" });
 }
 
 export default function LeadsPage() {
   const [leads, setLeads] = useState<LeadListItem[] | null>(null);
+  const [total, setTotal] = useState(0);
+  const [offset, setOffset] = useState(0);
   const [stateFilter, setStateFilter] = useState<LeadState | "">("");
   const [error, setError] = useState<string | null>(null);
   const [toast, setToast] = useState<string | null>(null);
@@ -21,11 +25,16 @@ export default function LeadsPage() {
 
   useEffect(() => {
     let cancelled = false;
-    setError(null);
-    const query = stateFilter ? `?state=${stateFilter}` : "";
-    fetchJson<LeadListResponse>(`/api/leads${query}`)
+    const params = new URLSearchParams({ limit: String(PAGE_SIZE), offset: String(offset) });
+    if (stateFilter) params.set("state", stateFilter);
+
+    fetchJson<LeadListResponse>(`/api/leads?${params.toString()}`)
       .then((data) => {
-        if (!cancelled) setLeads(data.items);
+        if (!cancelled) {
+          setLeads(data.items);
+          setTotal(data.total);
+          setError(null);
+        }
       })
       .catch((err: unknown) => {
         if (!cancelled) setError(err instanceof ApiError ? err.message : "Couldn't load leads.");
@@ -33,7 +42,7 @@ export default function LeadsPage() {
     return () => {
       cancelled = true;
     };
-  }, [stateFilter]);
+  }, [stateFilter, offset]);
 
   useEffect(() => {
     if (!toast) return;
@@ -67,7 +76,13 @@ export default function LeadsPage() {
         <h1 className="text-xl font-semibold text-ink">Leads</h1>
         <select
           value={stateFilter}
-          onChange={(event) => setStateFilter(event.target.value as LeadState | "")}
+          onChange={(event) => {
+            // Reset to the first page: an offset left over from the
+            // previous filter could point past the end of the new,
+            // differently-sized result set.
+            setStateFilter(event.target.value as LeadState | "");
+            setOffset(0);
+          }}
           className="rounded-md border border-line bg-surface px-3 py-2 text-sm text-ink"
         >
           <option value="">All states</option>
@@ -125,6 +140,30 @@ export default function LeadsPage() {
               ))}
             </tbody>
           </table>
+        </div>
+      )}
+
+      {total > 0 && (
+        <div className="mt-4 flex items-center justify-between text-sm text-ink-soft">
+          <span>
+            Showing {offset + 1}–{Math.min(offset + PAGE_SIZE, total)} of {total}
+          </span>
+          <div className="flex gap-2">
+            <Button
+              variant="secondary"
+              onClick={() => setOffset((o) => Math.max(0, o - PAGE_SIZE))}
+              disabled={offset === 0}
+            >
+              Previous
+            </Button>
+            <Button
+              variant="secondary"
+              onClick={() => setOffset((o) => o + PAGE_SIZE)}
+              disabled={offset + PAGE_SIZE >= total}
+            >
+              Next
+            </Button>
+          </div>
         </div>
       )}
 
