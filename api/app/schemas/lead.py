@@ -22,3 +22,11 @@ class LeadListResponse(BaseModel):
     total: int
     limit: int
     offset: int
+
+
+class LeadCreateResponse(BaseModel):
+    """Deliberately minimal: no PII is echoed back to an unauthenticated
+    caller, only the identifier and state."""
+
+    id: uuid.UUID
+    state: LeadState

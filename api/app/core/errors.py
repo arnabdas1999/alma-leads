@@ -31,6 +31,11 @@ class DomainError(Exception):
         self.extra = extra
 
 
+class BadRequest(DomainError):
+    status_code = status.HTTP_400_BAD_REQUEST
+    title = "Bad Request"
+
+
 class NotFound(DomainError):
     status_code = status.HTTP_404_NOT_FOUND
     title = "Not Found"

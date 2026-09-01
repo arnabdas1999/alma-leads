@@ -123,3 +123,55 @@ by the agent and kept.
   `SameSite=Lax` cookie and `GET /api/v1/auth/me` returns the user;
   `POST /api/v1/auth/logout` returns 204 and expires the cookie;
   `ruff check app/ scripts/` passes clean.
+
+---
+
+## Step 4 — Public lead submission
+
+**Outcome:** Accepted, with one status-code bug found and fixed during
+verification.
+
+**Notes:**
+- Generated: `app/core/storage.py` (`StorageBackend` protocol,
+  `LocalStorageBackend`, `S3Backend` stub), `app/core/file_validation.py`
+  (extension allowlist + libmagic sniffing + declared-type plausibility
+  check), `app/services/upload_stream.py` (chunked stream-to-temp-file with
+  a hard byte cap and simultaneous SHA-256, never a whole-body `.read()`),
+  `app/services/lead_submission_service.py` (orchestrates rate limit →
+  honeypot → name/email validation → the file pipeline → the one-transaction
+  insert of lead + initial transition + two outbox rows), plus
+  `lead_state_transition_repository.py` and `outbox_repository.py`.
+- Followed the brief's literal validation order ("in exactly this order"):
+  stream-to-temp-with-cap first, then extension allowlist, then magic-byte
+  sniff, then server-generated key + move — even though checking the
+  extension before spending I/O on streaming would be cheaper. Read the
+  brief's explicit ordering as intentional (cap enforcement is a
+  resource-protection concern independent of file type) rather than
+  optimizing it away.
+- **Bug found and fixed:** the disguised-executable case (brief's own accept
+  criterion: "an `.exe` renamed to `.pdf` returns 400") initially returned
+  422, because the file-content checks raised `UnprocessableEntity`. Caught
+  by running the brief's own manual test cases by hand — 422 vs 400 wouldn't
+  have surfaced from a schema check, only from actually reading the accept
+  criteria against the response. Added a `BadRequest` (400) domain error and
+  switched all of this endpoint's explicit validation failures (bad
+  extension, magic-byte mismatch, declared-type mismatch, bad name length,
+  bad email) to it, reserving 422 for FastAPI's own automatic request-schema
+  validation errors.
+- Honeypot field (`website`, hidden on the frontend in Step 7): a filled-in
+  value returns a real-looking 201 with a random UUID, and the code returns
+  before touching the database, storage, or the uploaded file at all — a bot
+  gets no signal that it was caught.
+- Verified manually (server run locally against the real Supabase DB, test
+  files built with a valid PDF header, a 6 MB file, and an `MZ`-header file
+  disguised as `.pdf`): valid submission → 201; 6 MB file → 413 with
+  `"That file is 5.1 MB. The limit is 5 MB."`; disguised executable → 400
+  `"That file's contents don't match its extension."`; a filename of
+  `../../../../etc/passwd.pdf` (valid PDF content) → 201, and the DB row
+  confirmed `resume_key` is fully server-generated
+  (`leads/{uuid}/{uuid}.pdf`) while `resume_filename` was sanitized to the
+  basename only (`passwd.pdf`) — verified the file actually lives at that
+  safe path on disk; honeypot-filled submission → 201 with a fake id, and a
+  DB query confirmed zero rows were written; the lead+transition+2-outbox
+  one-transaction insert was confirmed by row counts after each real
+  submission; `ruff check app/` passes clean.
