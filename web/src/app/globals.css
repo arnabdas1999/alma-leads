@@ -1,28 +1,34 @@
 @import "tailwindcss";
 
+/* Palette pulled from the real tryalma.com (checked via a live browser
+   render + computed styles, 2026-09-01): a warm cream canvas with a forest
+   green brand color and soft sage accents, replacing the original violet
+   placeholder. Gellix (their actual font) isn't on Google Fonts, so
+   Plus Jakarta Sans stands in as the closest widely-available match —
+   geometric, rounded, similarly friendly weight. */
 @theme inline {
-  --font-sans: var(--font-inter);
+  --font-sans: var(--font-plus-jakarta-sans);
 
-  --color-brand: #473bce;
-  --color-brand-hover: #3a2fa8;
-  --color-brand-tint: #eeecfb;
+  --color-brand: #2f5b50;
+  --color-brand-hover: #24463c;
+  --color-brand-tint: #e0f0bc;
 
-  --color-ink: #14131f;
-  --color-ink-soft: #55536a;
-  --color-ink-faint: #8c8aa0;
+  --color-ink: #16150f;
+  --color-ink-soft: #5c5a4f;
+  --color-ink-faint: #8c8972;
 
-  --color-line: #e7e6ef;
-  --color-canvas: #fafafc;
+  --color-line: #ece3d3;
+  --color-canvas: #fff7ee;
   --color-surface: #ffffff;
 
-  --color-pending-bg: #fef3e2;
-  --color-pending-fg: #9a5b08;
-  --color-reached-bg: #e6f5ec;
-  --color-reached-fg: #12693f;
+  --color-pending-bg: #fce9ce;
+  --color-pending-fg: #9a5b12;
+  --color-reached-bg: #e3f0de;
+  --color-reached-fg: #1f5c3f;
 
-  --radius-sm: 6px;
-  --radius-md: 10px;
-  --radius-lg: 16px;
+  --radius-sm: 8px;
+  --radius-md: 12px;
+  --radius-lg: 20px;
 
   --text-xs: 12px;
   --text-sm: 14px;
@@ -31,7 +37,7 @@
   --text-xl: 28px;
   --text-2xl: 40px;
 
-  --shadow-card: 0 1px 2px rgba(20, 19, 31, 0.04), 0 4px 16px rgba(20, 19, 31, 0.06);
+  --shadow-card: 0 1px 2px rgba(22, 21, 15, 0.04), 0 4px 16px rgba(22, 21, 15, 0.06);
 }
 
 body {
