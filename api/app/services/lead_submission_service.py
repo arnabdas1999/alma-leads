@@ -136,6 +136,7 @@ class LeadSubmissionService:
                 "first_name": lead.first_name,
                 "last_name": lead.last_name,
                 "email": lead.email,
+                "lead_url": f"{self._settings.frontend_base_url}/leads/{lead.id}",
             },
             idempotency_key=f"lead:{lead.id}:attorney_notification",
         )

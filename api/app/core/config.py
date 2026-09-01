@@ -32,7 +32,11 @@ class Settings(BaseSettings):
     email_file_path: Path = Field(default=Path("./var/emails"), alias="EMAIL_FILE_PATH")
     smtp_host: str = Field(default="localhost", alias="SMTP_HOST")
     smtp_port: int = Field(default=1025, alias="SMTP_PORT")
+    email_from_address: str = Field(default="no-reply@alma-leads.local", alias="EMAIL_FROM_ADDRESS")
     attorney_notification_email: EmailStr = Field(alias="ATTORNEY_NOTIFICATION_EMAIL")
+    # Base URL of the internal Next.js app, used to build the "view lead"
+    # link in the attorney notification email.
+    frontend_base_url: str = Field(default="http://localhost:3000", alias="FRONTEND_BASE_URL")
 
     # -- Seed users -------------------------------------------------------
     seed_admin_email: EmailStr = Field(alias="SEED_ADMIN_EMAIL")

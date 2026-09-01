@@ -1,4 +1,4 @@
-from fastapi import APIRouter, Depends, File, Form, Query, Request, UploadFile
+from fastapi import APIRouter, BackgroundTasks, Depends, File, Form, Query, Request, UploadFile
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.v1.deps import get_current_user
@@ -8,6 +8,7 @@ from app.models.user import User
 from app.schemas.lead import LeadCreateResponse, LeadListResponse
 from app.services.lead_service import LeadService
 from app.services.lead_submission_service import LeadSubmissionService
+from app.services.outbox_service import drain_outbox
 
 router = APIRouter(prefix="/api/v1/leads", tags=["leads"])
 
@@ -27,6 +28,7 @@ async def list_leads(
 @router.post("", response_model=LeadCreateResponse, status_code=201)
 async def submit_lead(
     request: Request,
+    background_tasks: BackgroundTasks,
     first_name: str = Form(...),
     last_name: str = Form(...),
     email: str = Form(...),
@@ -45,4 +47,9 @@ async def submit_lead(
         honeypot=website,
         resume=resume,
     )
+    if not website:
+        # Runs after the response is sent, using its own DB session — never
+        # inside the request's transaction, and never for a honeypot hit
+        # (nothing was queued for it).
+        background_tasks.add_task(drain_outbox)
     return LeadCreateResponse(id=result.id, state=result.state)

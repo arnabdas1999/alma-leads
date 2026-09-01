@@ -175,3 +175,39 @@ verification.
   DB query confirmed zero rows were written; the lead+transition+2-outbox
   one-transaction insert was confirmed by row counts after each real
   submission; `ruff check app/` passes clean.
+
+---
+
+## Step 5 — Email
+
+**Outcome:** Accepted as generated.
+
+**Notes:**
+- Generated: `app/core/email_provider.py` (`EmailProvider` protocol,
+  `FileProvider`, `SMTPProvider`), four Jinja2 templates under
+  `app/templates/email/` (html + text for each of the two message types),
+  `app/services/email_renderer.py`, `app/repositories/outbox_repository.py`
+  additions (`claim_pending` using `FOR UPDATE SKIP LOCKED`, `mark_sent`,
+  `mark_failed`), and `app/services/outbox_service.py::drain_outbox`, wired
+  into the submission router via `BackgroundTasks.add_task` (skipped
+  entirely on a honeypot hit, since nothing was queued for it).
+- Design choice not spelled out in the brief: since there's no
+  scheduler/cron in scope, a `FAILED` row only gets retried the next time
+  *any* submission triggers a drain — `claim_pending` picks up both
+  `PENDING` and previously-`FAILED` (not yet `DEAD`) rows on every call.
+  Documented as a deliberate scope cut for `DESIGN.md`, not an oversight.
+- The attorney notification template links to `{FRONTEND_BASE_URL}/leads/
+  {id}` and does not attach or link the resume file directly, per the
+  brief. Added a `FRONTEND_BASE_URL` setting (default
+  `http://localhost:3000`) since the brief's §10 env var list didn't
+  include one but the link needs it.
+- Verified manually against the live Supabase DB with the default
+  `FileProvider`: a real submission produced two `.html` files under
+  `var/emails/`, the attorney one confirmed to contain a working lead link
+  and no resume attachment; both outbox rows reached `status=SENT` with a
+  `sent_at` timestamp. Separately forced a render failure (queued a row
+  with an unknown template name) and called `drain_outbox()` six times by
+  hand: attempts incremented 1→5 with `status=FAILED` each time, hit
+  `status=DEAD` at attempt 5, and the 6th call correctly left it alone
+  (only 5 send attempts logged for 6 drain calls) — confirming the
+  dead-letter cutoff. `ruff check app/` passes clean.
