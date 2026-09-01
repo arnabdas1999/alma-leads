@@ -1,3 +1,6 @@
+import asyncio
+import time
+
 import structlog
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -10,6 +13,27 @@ logger = structlog.get_logger(__name__)
 
 MAX_ATTEMPTS = 5
 DRAIN_BATCH_SIZE = 50
+# Real providers rate-limit sends per second (Mailtrap's free tier included).
+# This is a process-wide throttle, not per-batch: two lead submissions close
+# together each schedule their own BackgroundTask drain, and those run
+# concurrently, so pacing only within one drain's loop isn't enough to keep
+# the *combined* send rate under a provider's limit.
+SEND_PACING_SECONDS = 1.0
+
+_send_lock = asyncio.Lock()
+_last_send_at: float | None = None
+
+
+async def _throttled_send(provider: EmailProvider, **kwargs: str) -> None:
+    global _last_send_at
+    async with _send_lock:
+        now = time.monotonic()
+        if _last_send_at is not None:
+            wait = SEND_PACING_SECONDS - (now - _last_send_at)
+            if wait > 0:
+                await asyncio.sleep(wait)
+        _last_send_at = time.monotonic()
+    await provider.send(**kwargs)
 
 
 async def _drain_batch(session: AsyncSession, provider: EmailProvider) -> None:
@@ -19,7 +43,8 @@ async def _drain_batch(session: AsyncSession, provider: EmailProvider) -> None:
     for message in messages:
         try:
             subject, html_body, text_body = render_email(message.template, message.payload)
-            await provider.send(
+            await _throttled_send(
+                provider,
                 to_email=message.to_email,
                 subject=subject,
                 html_body=html_body,

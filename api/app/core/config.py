@@ -32,6 +32,14 @@ class Settings(BaseSettings):
     email_file_path: Path = Field(default=Path("./var/emails"), alias="EMAIL_FILE_PATH")
     smtp_host: str = Field(default="localhost", alias="SMTP_HOST")
     smtp_port: int = Field(default=1025, alias="SMTP_PORT")
+    # Unset by default (Mailpit needs neither). Set both to authenticate
+    # against a real provider (Gmail, Mailtrap, SES SMTP, etc.).
+    smtp_username: str | None = Field(default=None, alias="SMTP_USERNAME")
+    smtp_password: str | None = Field(default=None, alias="SMTP_PASSWORD")
+    # Implicit TLS (typically port 465) vs. STARTTLS (typically port 587).
+    # Most real providers want start_tls=true on 587; Mailpit wants neither.
+    smtp_use_tls: bool = Field(default=False, alias="SMTP_USE_TLS")
+    smtp_start_tls: bool = Field(default=False, alias="SMTP_START_TLS")
     email_from_address: str = Field(default="no-reply@alma-leads.local", alias="EMAIL_FROM_ADDRESS")
     attorney_notification_email: EmailStr = Field(alias="ATTORNEY_NOTIFICATION_EMAIL")
     # Base URL of the internal Next.js app, used to build the "view lead"

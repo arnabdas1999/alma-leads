@@ -1,7 +1,8 @@
 """Email provider abstraction. `FileProvider` (the default) writes rendered
 emails to disk so the whole app runs with zero external services;
-`SMTPProvider` sends to a local Mailpit-style SMTP server. Selected by
-EMAIL_PROVIDER."""
+`SMTPProvider` sends real SMTP — to a local Mailpit-style server with no
+auth, or to a real provider (Gmail, Mailtrap, SES SMTP, ...) with
+SMTP_USERNAME/SMTP_PASSWORD set. Selected by EMAIL_PROVIDER."""
 
 import asyncio
 import re
@@ -39,10 +40,24 @@ class FileProvider:
 
 
 class SMTPProvider:
-    def __init__(self, *, host: str, port: int, from_email: str) -> None:
+    def __init__(
+        self,
+        *,
+        host: str,
+        port: int,
+        from_email: str,
+        username: str | None = None,
+        password: str | None = None,
+        use_tls: bool = False,
+        start_tls: bool = False,
+    ) -> None:
         self._host = host
         self._port = port
         self._from_email = from_email
+        self._username = username
+        self._password = password
+        self._use_tls = use_tls
+        self._start_tls = start_tls
 
     async def send(self, *, to_email: str, subject: str, html_body: str, text_body: str) -> None:
         message = EmailMessage()
@@ -51,7 +66,15 @@ class SMTPProvider:
         message["Subject"] = subject
         message.set_content(text_body)
         message.add_alternative(html_body, subtype="html")
-        await aiosmtplib.send(message, hostname=self._host, port=self._port)
+        await aiosmtplib.send(
+            message,
+            hostname=self._host,
+            port=self._port,
+            username=self._username,
+            password=self._password,
+            use_tls=self._use_tls,
+            start_tls=self._start_tls,
+        )
 
 
 def get_email_provider() -> EmailProvider:
@@ -61,5 +84,9 @@ def get_email_provider() -> EmailProvider:
             host=settings.smtp_host,
             port=settings.smtp_port,
             from_email=settings.email_from_address,
+            username=settings.smtp_username,
+            password=settings.smtp_password,
+            use_tls=settings.smtp_use_tls,
+            start_tls=settings.smtp_start_tls,
         )
     return FileProvider(settings.email_file_path)
