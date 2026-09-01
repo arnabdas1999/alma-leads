@@ -211,3 +211,48 @@ verification.
   `status=DEAD` at attempt 5, and the 6th call correctly left it alone
   (only 5 send attempts logged for 6 drain calls) — confirming the
   dead-letter cutoff. `ruff check app/` passes clean.
+
+---
+
+## Step 6 — Retrieval and transitions
+
+**Outcome:** Accepted, with one real async-ORM bug found and fixed during
+verification.
+
+**Notes:**
+- Generated: `app/core/state_machine.py` (table-driven
+  `ALLOWED_TRANSITIONS`), `LeadService.get_lead_detail` /
+  `.transition_state` (loads the lead `FOR UPDATE`, checks the state
+  machine, writes a transition row, sets `first_contacted_at` on entry to
+  `REACHED_OUT`), and the three remaining router endpoints
+  (`GET /leads/{id}`, `PATCH /leads/{id}/state`,
+  `GET /leads/{id}/resume` streamed via `StorageBackend.open_read` in
+  fixed-size chunks, RFC 6266 `filename*=UTF-8''...` for non-ASCII resume
+  names).
+- **Bug found and fixed:** the very first real `PATCH .../state` call
+  returned 500 (`sqlalchemy.exc.MissingGreenlet: greenlet_spawn has not
+  been called`), even though the transition itself had already committed —
+  the *second* call correctly saw `REACHED_OUT` and returned 409, proving
+  the crash happened only while building the response. Root cause: `leads.
+  updated_at` is a server-computed column (`onupdate=func.now()`); after
+  the UPDATE, SQLAlchemy doesn't know its new value and marks the attribute
+  "expired" rather than fetching it, since the mapper defaults to lazy
+  refresh. Accessing `lead.updated_at` afterward outside an explicitly
+  awaited refresh crashes async SQLAlchemy — plain attribute access can't
+  spawn the required greenlet. This wouldn't show up in a naive smoke test
+  that only checks the HTTP status of the *write*; it only surfaced by
+  checking the actual response body against the accept criteria and
+  noticing the mismatch between "request succeeded" and "response body
+  present." Fixed by adding `eager_defaults=True` via a `@declared_attr`
+  `__mapper_args__` on `TimestampMixin`, so both `Lead` and `User` fetch
+  server-computed columns through `RETURNING` immediately instead of
+  deferring them — same category of pitfall as the Step 2 `%`-escaping
+  bug: correct-looking code that only breaks against real execution, not
+  a schema or type check.
+- Verified manually against the live Supabase DB, after the fix: submit →
+  `GET .../{id}` returns the lead plus its one-row transition history;
+  `GET .../{id}/resume` streamed bytes diffed identical to the uploaded
+  file; `PATCH .../state` `PENDING → REACHED_OUT` → 200, transition row
+  written with the correct `actor_id` and `note`, `first_contacted_at`
+  set; repeating the same PATCH → 409 with
+  `"allowed_targets": []`; `ruff check app/` passes clean.

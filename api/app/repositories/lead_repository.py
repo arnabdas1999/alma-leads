@@ -40,6 +40,14 @@ class LeadRepository:
         await self._session.flush()
         return lead
 
+    async def get_by_id(self, lead_id: uuid.UUID) -> Lead | None:
+        return await self._session.get(Lead, lead_id)
+
+    async def get_by_id_for_update(self, lead_id: uuid.UUID) -> Lead | None:
+        stmt = select(Lead).where(Lead.id == lead_id).with_for_update()
+        result = await self._session.execute(stmt)
+        return result.scalar_one_or_none()
+
     async def list_leads(
         self, *, state: LeadState | None, limit: int, offset: int
     ) -> tuple[list[Lead], int]:
