@@ -83,3 +83,43 @@ values and the guidance given to the user on where to find them).
   queried `information_schema.tables` and `pg_extension` afterward to confirm
   all four tables and the `citext` extension exist; `grep -r create_all api/`
   is empty; `ruff check app/ alembic/` passes clean.
+
+---
+
+## Step 3 — Auth
+
+**Outcome:** Accepted, with one design addition (timing-safe login) proposed
+by the agent and kept.
+
+**Notes:**
+- Generated: `app/core/security.py` (argon2id hashing, JWT issue/decode,
+  8h TTL, no refresh), `app/core/rate_limit.py` (in-process fixed-window
+  limiter — no Redis, per brief §9), `app/services/auth_service.py`,
+  `app/repositories/user_repository.py`, `app/api/v1/deps.py`
+  (`get_current_user`), `app/api/v1/routers/auth.py` (login/logout/me),
+  `scripts/seed.py` (idempotent admin+attorney seeding).
+- Also built, ahead of Step 6, a real (non-stub) `GET /api/v1/leads` —
+  `app/repositories/lead_repository.py`, `app/services/lead_service.py`,
+  `app/api/v1/routers/leads.py` — because Step 3's own accept criterion
+  ("unauthenticated `GET /leads` returns 401") needs a real protected
+  endpoint to test against, and the list endpoint has no dependency on
+  anything from Steps 4/5 (submission, email). The other three lead
+  endpoints (`GET /leads/{id}`, `PATCH .../state`, `GET .../resume`) still
+  wait for Step 6, since they depend on storage and the state machine.
+- Design choice not explicitly in the brief: `AuthService.authenticate`
+  verifies against a fixed dummy Argon2 hash on the no-such-user path before
+  raising, so the response time doesn't leak whether the email exists via a
+  timing side-channel — the brief only asked for an identical *message*.
+  Reviewed and kept as a reasonable extension of the stated requirement.
+- Ruff's `B008` rule (no function calls in argument defaults) fires on every
+  `Depends(...)`/`Query(...)` default, which is FastAPI's own documented DI
+  idiom, not a bug. Added `ignore = ["B008"]` to `pyproject.toml` rather than
+  restructuring every route to work around a linter false positive.
+- Verified manually against the live Supabase DB: `scripts/seed.py` creates
+  the two users and is a no-op on a second run; unauthenticated
+  `GET /api/v1/leads` → 401; login with a wrong password and login with a
+  nonexistent email both return the identical
+  `"Incorrect email or password."` body; a correct login sets an `HttpOnly`,
+  `SameSite=Lax` cookie and `GET /api/v1/auth/me` returns the user;
+  `POST /api/v1/auth/logout` returns 204 and expires the cookie;
+  `ruff check app/ scripts/` passes clean.
