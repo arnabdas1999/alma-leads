@@ -4,3 +4,8 @@ node_modules/
 __pycache__/
 *.pyc
 .next/
+.ruff_cache/
+*.egg-info/
+var/uploads/
+var/emails/
+.pytest_cache/
