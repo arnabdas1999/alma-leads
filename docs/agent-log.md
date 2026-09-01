@@ -256,3 +256,60 @@ verification.
   written with the correct `actor_id` and `note`, `first_contacted_at`
   set; repeating the same PATCH → 409 with
   `"allowed_targets": []`; `ruff check app/` passes clean.
+
+---
+
+## Step 7 — Frontend
+
+**Outcome:** Accepted, with one real bug found and fixed via an actual
+browser walkthrough (not just tsc/next build).
+
+**Notes:**
+- Scaffolded with create-next-app (App Router, TypeScript, Tailwind v4,
+  ESLint) rather than hand-writing the boilerplate; then hand-built
+  everything from the design tokens onward: globals.css @theme block
+  matching brief section 7 exactly, hand-built primitives
+  (Button/Input/Card/StatusPill, no component library), lib/schemas.ts
+  (zod + a client-side pre-check mirroring the server's size/extension
+  rules so the exact "That file is X MB..." copy shows up immediately,
+  not just after a round trip), lib/api-server.ts (proxyToApi -- the
+  shared proxy every /api/* route handler uses to forward the browser's
+  cookie to the API and relay Set-Cookie back), the four page routes, and
+  middleware.ts guarding /leads/* by cookie presence.
+- Followed the brief's split precisely: every authenticated call goes
+  through a same-origin Next.js route handler so the session cookie stays
+  first-party to localhost:3000; only the public resume upload
+  (lead-form.tsx) posts directly to the API origin, since it needs no
+  cookie and per the brief should not round-trip through Next.js.
+- Bug found and fixed: verified the full flow in a real headless Chromium
+  session (Playwright, driven directly -- chromium-cli wasn't available
+  on this Windows machine, so the run skill's documented fallback was
+  used) rather than stopping at tsc --noEmit / next build, per the
+  instruction that type-checking isn't feature verification. The
+  console-errors check surfaced a 500 on POST /api/auth/logout that a
+  pure build/typecheck pass would never catch. Root cause: proxyToApi
+  always built the outgoing NextResponse with an arrayBuffer() body, but
+  the Fetch spec forbids any body -- even an empty one -- on a null-body
+  status (204/205/304), and the API's logout endpoint returns 204. The
+  route handler crashed before forwarding the API's cookie-clearing
+  Set-Cookie header back to the browser, so clicking "Sign out" appeared
+  to work (client-side router.push ran regardless of the fetch's outcome)
+  while the session cookie was silently never cleared. Fixed by
+  special-casing null-body statuses to pass null explicitly. Re-verified
+  with an added check: after sign-out, navigating straight to /leads
+  (bypassing the client-side nav) now correctly bounces to /login via the
+  middleware guard, proving the cookie was actually gone, not just that
+  the browser had navigated away.
+- Design note: Next.js 16 deprecates the middleware.ts convention in
+  favor of proxy.ts (still functional, just warns at build time). Kept
+  middleware.ts since that's what the brief names explicitly and it works
+  correctly (verified in the browser walkthrough); flagged under "what
+  I'd do next" in DESIGN.md.
+- Verified end-to-end in the browser: submit the public form with a real
+  (magic-byte-valid) PDF -> redirect to /thank-you; /leads while logged
+  out -> redirect to /login?next=%2Fleads; login -> /leads showing the
+  new lead; open its detail page -> resume link present, "Mark as
+  reached out" -> pill updates optimistically with no error toast; back
+  on the list, the same lead shows "Reached out"; sign out -> /login, and
+  a direct nav to /leads afterward correctly redirects again. npx tsc
+  --noEmit, npm run lint, and npm run build all pass clean.
